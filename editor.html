@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Редактор — Мои тексты</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="editor-page">
+
+<div class="top-bar">
+  <header class="editor-header">
+    <a href="index.html" class="back-link">← Библиотека</a>
+    
+    <div class="status-indicator" id="status">Сохранение...</div>
+    <div class="project-title" id="headerTitle">Загрузка...</div>
+    
+    <div class="header-right">
+      <div class="stats">
+        <span id="statWords">0 слов</span>
+        <span id="statRead">~1 мин</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <button id="btnUndo" class="history-btn" title="Отменить (Ctrl+Z)" disabled>↶</button>
+    <button id="btnRedo" class="history-btn" title="Вернуть (Ctrl+Y)" disabled>↷</button>
+    
+    <div class="divider"></div>
+
+    <select id="fontSelect" title="Шрифт">
+      <option value="Georgia, serif">Georgia (классика)</option>
+      <option value="Arial, sans-serif">Arial (гротеск)</option>
+      <option value="'Times New Roman', serif">Times New Roman (книга)</option>
+      <option value="'Courier New', monospace">Courier New (моно)</option>
+      <option value="'Trebuchet MS', sans-serif">Trebuchet MS (дружелюбный)</option>
+    </select>
+
+    <select id="sizeSelect" title="Размер шрифта">
+      <option value="">Размер</option>
+      <option value="12px">12</option>
+      <option value="14px">14</option>
+      <option value="16px">16</option>
+      <option value="18px">18</option>
+      <option value="20px">20</option>
+      <option value="24px">24</option>
+      <option value="28px">28</option>
+      <option value="36px">36</option>
+    </select>
+
+    <div class="divider"></div>
+
+    <button id="btnBold" title="Жирный (Ctrl+B)"><b>B</b></button>
+    <button id="btnItalic" title="Курсив (Ctrl+I)"><i>I</i></button>
+    <button id="btnH1" title="Заголовок"><b>H</b></button>
+
+    <div class="divider"></div>
+
+    <button id="btnImage" class="image-button" type="button" title="Вставить изображение">▧ Изображение</button>
+    <input id="imageInput" type="file" accept="image/*">
+  </div>
+</div>
+
+<main class="editor-main">
+  <div class="page-container">
+    <div class="editor-content" id="editor" contenteditable="true" data-placeholder="Начните писать здесь..."></div>
+  </div>
+</main>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { initializeAuth, browserLocalPersistence, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCaSybmXSx77EHILRM9YaNx2Ci63GTMN6c",
+  authDomain: "readcatsite.firebaseapp.com",
+  projectId: "readcatsite",
+  storageBucket: "readcatsite.firebasestorage.app",
+  messagingSenderId: "988733827864",
+  appId: "1:988733827864:web:da7952a79db363cd18cc6d"
+};
+const app=initializeApp(firebaseConfig),auth=initializeAuth(app,{persistence:browserLocalPersistence}),db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+const $=s=>document.querySelector(s),editor=$('#editor');let currentUser=null,projectData=null,canEdit=false,saveTimeout;
+let history=[],historyIndex=-1;const MAX_HISTORY=50;let historyTimer=null,isUndoRedo=false;const btnUndo=$('#btnUndo'),btnRedo=$('#btnRedo');
+const currentProjectId=new URLSearchParams(location.search).get('id');
+function status(message,show=true){const el=$('#status');el.textContent=message;el.classList.toggle('show',show);}
+function updateHistoryButtons(){btnUndo.disabled=historyIndex<=0;btnRedo.disabled=historyIndex>=history.length-1;}
+function pushHistory(){if(isUndoRedo)return;const html=editor.innerHTML;if(historyIndex>=0&&history[historyIndex]===html)return;if(historyIndex<history.length-1)history=history.slice(0,historyIndex+1);history.push(html);if(history.length>MAX_HISTORY)history.shift();else historyIndex++;updateHistoryButtons();}
+function scheduleHistoryPush(){clearTimeout(historyTimer);historyTimer=setTimeout(pushHistory,600);}
+function undo(){if(historyIndex>0){clearTimeout(historyTimer);if(history[historyIndex]!==editor.innerHTML)pushHistory();historyIndex--;isUndoRedo=true;editor.innerHTML=history[historyIndex];isUndoRedo=false;updateHistoryButtons();updateStats();saveProject();}}
+function redo(){if(historyIndex<history.length-1){historyIndex++;isUndoRedo=true;editor.innerHTML=history[historyIndex];isUndoRedo=false;updateHistoryButtons();updateStats();saveProject();}}
+btnUndo.addEventListener('click',undo);btnRedo.addEventListener('click',redo);
+editor.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}});
+async function loadData(){if(!currentProjectId){alert('Проект не выбран.');location.href='index.html';return;}const ref=doc(db,'projects',currentProjectId);let snap;try{snap=await getDoc(ref);}catch(err){try{snap=await getDocFromCache(ref);}catch(cacheErr){throw err;}}if(!snap.exists())throw new Error('Проект не найден или недоступен.');projectData={...snap.data(),id:snap.id};canEdit=!!currentUser&&projectData.ownerId===currentUser.uid;if(!canEdit&&!projectData.isPublic)throw new Error('Этот проект приватный.');
+  document.title=`${projectData.title} — Мои тексты`;$('#headerTitle').textContent=projectData.title;editor.innerHTML=projectData.text||'';if(!canEdit){editor.contentEditable='false';document.querySelector('.toolbar').style.display='none';status('Режим чтения');}else status(navigator.onLine?'Готово':'Офлайн — изменения будут сохранены локально');history=[editor.innerHTML];historyIndex=0;updateHistoryButtons();updateStats();}
+function updateStats(){const text=editor.innerText,words=text.trim()?text.trim().split(/\s+/).length:0,chars=text.length,mins=Math.max(1,Math.ceil(words/200));$('#statWords').textContent=`${words} слов · ${chars} символов`;$('#statRead').textContent=`~${mins} мин чтения`;}
+async function saveProject(){if(!projectData||!canEdit)return;projectData.text=editor.innerHTML;projectData.updatedAt=new Date().toISOString();if(!projectData.quote){const txt=editor.innerText.trim();projectData.quote=txt?txt.slice(0,80)+(txt.length>80?'…':''):'';}try{await setDoc(doc(db,'projects',currentProjectId),projectData,{merge:true});status(navigator.onLine?'Все изменения сохранены':'Офлайн — синхронизация ожидает сеть');}catch(err){console.error(err);status('Ошибка сохранения — проверьте подключение');}}
+function execCommand(cmd,value=null){if(!canEdit)return;document.execCommand(cmd,false,value);editor.focus();pushHistory();saveProject();}
+$('#fontSelect').addEventListener('change',e=>execCommand('fontName',e.target.value));$('#sizeSelect').addEventListener('change',e=>{if(!canEdit)return;const size=e.target.value;if(!size)return;const selection=getSelection();if(!selection.rangeCount)return;const range=selection.getRangeAt(0);if(range.collapsed){editor.focus();return;}const span=document.createElement('span');span.style.fontSize=size;try{span.appendChild(range.extractContents());range.insertNode(span);selection.removeAllRanges();const r=document.createRange();r.selectNodeContents(span);selection.addRange(r);}catch(err){console.warn(err);}editor.focus();pushHistory();saveProject();e.target.value='';});
+$('#btnBold').addEventListener('click',()=>execCommand('bold'));$('#btnItalic').addEventListener('click',()=>execCommand('italic'));$('#btnH1').addEventListener('click',()=>execCommand('formatBlock','<h1>'));
+const imageInput=$('#imageInput');let savedEditorRange=null;$('#btnImage').addEventListener('mousedown',e=>{e.preventDefault();saveEditorSelection();});$('#btnImage').addEventListener('click',()=>{saveEditorSelection();imageInput.click();});
+function saveEditorSelection(){const selection=getSelection();if(selection&&selection.rangeCount){const range=selection.getRangeAt(0);if(editor.contains(range.commonAncestorContainer))savedEditorRange=range.cloneRange();}}
+function restoreEditorSelection(){editor.focus();const selection=getSelection();if(!selection)return;selection.removeAllRanges();if(savedEditorRange)selection.addRange(savedEditorRange);else{const range=document.createRange();range.selectNodeContents(editor);range.collapse(false);selection.addRange(range);}}
+function prepareImage(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Не удалось прочитать изображение.'));reader.onload=()=>{const image=new Image();image.onerror=()=>reject(new Error('Не удалось открыть изображение.'));image.onload=()=>{const maxSide=1800,scale=Math.min(1,maxSide/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);const data=canvas.toDataURL('image/webp',0.82);resolve(data.startsWith('data:image/webp')?data:reader.result);};image.src=reader.result;};reader.readAsDataURL(file);});}
+async function insertImageFile(file){if(!canEdit||!file||!file.type.startsWith('image/'))return;try{const dataUrl=await prepareImage(file);restoreEditorSelection();const image=document.createElement('img');image.src=dataUrl;image.alt=file.name.replace(/\.[^.]+$/,'')||'Изображение';image.style.maxWidth='100%';image.style.height='auto';const selection=getSelection();if(selection&&selection.rangeCount){const range=selection.getRangeAt(0);range.deleteContents();range.insertNode(image);range.setStartAfter(image);range.collapse(true);selection.removeAllRanges();selection.addRange(range);}else editor.appendChild(image);savedEditorRange=null;pushHistory();updateStats();saveProject();}catch(error){console.error(error);alert(error.message||'Не удалось вставить изображение.');}}
+imageInput.addEventListener('change',async()=>{for(const file of Array.from(imageInput.files||[]))await insertImageFile(file);imageInput.value='';});
+editor.addEventListener('input',()=>{if(!canEdit)return;updateStats();status('Сохранение...');scheduleHistoryPush();clearTimeout(saveTimeout);saveTimeout=setTimeout(saveProject,800);});
+editor.addEventListener('paste',async e=>{if(!canEdit)return;const clipboard=e.clipboardData,items=clipboard?Array.from(clipboard.items).filter(i=>i.type.startsWith('image/')):[];if(items.length){e.preventDefault();saveEditorSelection();for(const item of items){const file=item.getAsFile();if(file)await insertImageFile(file);}return;}e.preventDefault();document.execCommand('insertText',false,clipboard?clipboard.getData('text/plain'):'');});
+window.addEventListener('online',()=>{if(canEdit)status('Подключение восстановлено — синхронизация…');});window.addEventListener('offline',()=>status('Офлайн — изменения сохраняются локально'));
+window.addEventListener('beforeunload',()=>{clearTimeout(saveTimeout);clearTimeout(historyTimer);if(canEdit&&projectData){projectData.text=editor.innerHTML;setDoc(doc(db,'projects',currentProjectId),projectData,{merge:true});}});
+onAuthStateChanged(auth,async user=>{currentUser=user;try{await loadData();}catch(err){console.error(err);alert(err.message||'Не удалось загрузить проект.');location.href='index.html';}});
+</script>
+<script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.error));}</script>
+</body>
+</html>
