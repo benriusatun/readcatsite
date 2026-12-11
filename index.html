@@ -9,7 +9,7 @@
 <body class="index-page">
 <div class="wrap">
   <header>
-    <h1>Мои тексты<span>личная библиотека проектов</span></h1>
+    <h1>Мои тексты<span>личная библиотека проектов1</span></h1>
     <div class="actions">
       <button id="btnAuth">Войти</button>
       <button class="primary" id="btnNewProject">+ Новый проект</button>
@@ -266,7 +266,33 @@ function projectCard(p){
   if(currentUser){el.querySelector('.btn-edit').onclick=e=>{e.stopPropagation();openEditProjectModal(p);};el.querySelector('.btn-delete').onclick=async e=>{e.stopPropagation();if(confirm(`Удалить проект «${p.title}»?`)){await deleteDoc(projectRef(p.id));projects=projects.filter(x=>x.id!==p.id);renderCatalog();}};}
   return el;
 }
-function refreshFolderSelects(){const filter=$('#folderFilter'),prev=filter.value;filter.innerHTML='<option value="all">Все папки</option><option value="none">Без папки</option>'+folders.map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('');filter.value=folders.some(f=>String(f.id)===prev)||prev==='all'||prev==='none'?prev:'all';$('#pFolder').innerHTML='<option value="">Без папки</option>'+folders.map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('');}
+
+function refreshFolderSelects(){
+  const filter = $('#folderFilter');
+  const prev = filter.value;
+
+  const folderOptions = folders.map(f =>
+    `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`
+  ).join('');
+
+  // Фильтр каталога
+  filter.innerHTML =
+    '<option value="all">Все папки</option>' +
+    '<option value="none">Без папки</option>' +
+    folderOptions;
+
+  filter.value = folders.some(f => String(f.id) === prev) ||
+    prev === 'all' || prev === 'none' ? prev : 'all';
+
+  // Выбор папки при создании проекта
+  $('#pFolder').innerHTML =
+    '<option value="">Без папки</option>' + folderOptions;
+
+  // Выбор папки при редактировании проекта
+  $('#editFolder').innerHTML =
+    '<option value="">Без папки</option>' + folderOptions;
+}
+
 function renderFoldersList(){const list=$('#foldersList');if(!folders.length){list.innerHTML='<p class="empty">Папок пока нет.</p>';return;}list.innerHTML=folders.map(f=>`<div class="folder-row"><span class="dot" style="background:${f.color}"></span><div class="info"><span class="name">${escapeHtml(f.name)}</span>${f.desc?`<span class="desc">${escapeHtml(f.desc)}</span>`:''}</div><span class="count">${projects.filter(p=>p.folderId===f.id).length}</span><button class="del" data-id="${escapeHtml(f.id)}">✕</button></div>`).join('');list.querySelectorAll('.del').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if(!confirm('Удалить папку? Проекты перейдут в «Без папки».'))return;const batch=writeBatch(db);batch.delete(folderRef(id));projects.filter(p=>p.folderId===id).forEach(p=>batch.update(projectRef(p.id),{folderId:null}));await batch.commit();folders=folders.filter(f=>f.id!==id);projects.forEach(p=>{if(p.folderId===id)p.folderId=null;});renderFoldersList();refreshFolderSelects();renderCatalog();});}
 function openFolderView(id){const f=folders.find(x=>x.id===id);if(!f)return;$('#foldersListView').style.display='none';$('#folderContentView').style.display='block';$('#fTitle').textContent=f.name;$('#fDesc').textContent=f.desc||'';const list=$('#fProjectsList'),items=projects.filter(p=>p.folderId===id);list.innerHTML=items.map(p=>`<div class="mini-card" data-id="${escapeHtml(p.id)}"><div class="mini-card-info"><h4>${escapeHtml(p.title)}</h4><div class="meta">${countWords(p.text)} слов · ~${readMinutes(countWords(p.text))} мин</div></div><div class="mini-card-arrow">→</div></div>`).join('');list.querySelectorAll('.mini-card').forEach(c=>c.onclick=()=>location.href=`editor.html?id=${encodeURIComponent(c.dataset.id)}`);}
 function closeFolderView(){$('#folderContentView').style.display='none';$('#foldersListView').style.display='block';}
