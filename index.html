@@ -9,7 +9,7 @@
 <body class="index-page">
 <div class="wrap">
   <header>
-    <h1>Мои тексты<span>личная библиотека проектов1</span></h1>
+    <h1>Мои тексты<span>личная библиотека проектов</span></h1>
     <div class="actions">
       <button id="btnAuth">Войти</button>
       <button class="primary" id="btnNewProject">+ Новый проект</button>
@@ -42,6 +42,11 @@
         <label for="pTitle">Название</label>
         <input type="text" id="pTitle" required placeholder="Например, «Тени на воде»">
       </div>
+      <!-- НОВОЕ ПОЛЕ: Автор -->
+      <div class="field">
+        <label for="pAuthor">Автор</label>
+        <input type="text" id="pAuthor" required placeholder="Как вас подписать?">
+      </div>
       <div class="field">
         <label for="pFolder">Папка</label>
         <select id="pFolder"></select>
@@ -71,6 +76,8 @@
     </form>
   </div>
 </div>
+
+<!-- Модалка: редактирование проекта -->
 <div class="overlay" id="editProjectOverlay">
   <div class="modal">
     <h2>Редактировать проект</h2>
@@ -79,6 +86,11 @@
       <div class="field">
         <label for="editTitle">Название</label>
         <input type="text" id="editTitle" required>
+      </div>
+      <!-- НОВОЕ ПОЛЕ: Автор -->
+      <div class="field">
+        <label for="editAuthor">Автор</label>
+        <input type="text" id="editAuthor" required>
       </div>
       <div class="field">
         <label for="editFolder">Папка</label>
@@ -134,6 +146,7 @@
   </div>
 </div>
 
+<!-- Модалка: авторизация -->
 <div class="overlay" id="authOverlay">
   <div class="modal auth-modal">
     <h2 id="authHeading">Вход в библиотеку</h2>
@@ -153,7 +166,7 @@
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDocsFromCache, query, where, setDoc, deleteDoc, writeBatch, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDocs, getDocsFromCache, query, where, setDoc, deleteDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCaSybmXSx77EHILRM9YaNx2Ci63GTMN6c",
@@ -197,15 +210,13 @@ async function loadData(){
     folders = fs.docs.map(d => ({...d.data(), id:d.id}));
     projects = ps.docs.map(d => ({...d.data(), id:d.id}));
   } else {
-    // Гостю доступны только публичные проекты. Папки владельцев не раскрываем.
     const ps = await getDocs(query(ownProjects(), where('isPublic','==',true)));
     projects = ps.docs.map(d => ({...d.data(), id:d.id}));
     folders = [];
   }
   nextId = Math.max(1, ...projects.map(p => Number(p.id)||0), ...folders.map(f => Number(f.id)||0)) + 1;
 }
-// Однократный перенос старой библиотеки из localStorage в аккаунт Firebase.
-// Запускается только после входа; исходный localStorage не удаляется.
+
 async function migrateLegacyData(user){
   const marker = `my_texts_migrated_${user.uid}`;
   if(localStorage.getItem(marker)) return;
@@ -234,6 +245,7 @@ async function refreshData(){
   }
   applyRoleUI(); refreshFolderSelects(); renderCatalog();
 }
+
 function applyRoleUI(){
   const owner=!!currentUser;
   $('#btnNewProject').hidden=!owner; $('#btnFolders').hidden=!owner;
@@ -247,7 +259,7 @@ function renderCatalog(){
   const q=$('#search').value.trim().toLowerCase(), folderFilter=$('#folderFilter').value, sort=$('#sortSelect').value;
   let list=projects.filter(p=>{
     const inFolder=!currentUser || folderFilter==='all' || (folderFilter==='none'?p.folderId==null:p.folderId===folderFilter);
-    const inSearch=!q || (p.title||'').toLowerCase().includes(q) || (p.text||'').toLowerCase().includes(q) || (p.quote||'').toLowerCase().includes(q);
+    const inSearch=!q || (p.title||'').toLowerCase().includes(q) || (p.text||'').toLowerCase().includes(q) || (p.quote||'').toLowerCase().includes(q) || (p.author||'').toLowerCase().includes(q);
     return inFolder && inSearch && (currentUser || p.isPublic===true);
   });
   list.sort((a,b)=>{switch(sort){case'updated-asc':return new Date(a.updatedAt)-new Date(b.updatedAt);case'title-asc':return a.title.localeCompare(b.title,'ru');case'title-desc':return b.title.localeCompare(a.title,'ru');case'words-desc':return countWords(b.text)-countWords(a.text);case'words-asc':return countWords(a.text)-countWords(b.text);default:return new Date(b.updatedAt)-new Date(a.updatedAt);}});
@@ -257,10 +269,14 @@ function renderCatalog(){
   shelves.sort((a,b)=>(a.folder?a.folder.name:'\uffff').localeCompare(b.folder?b.folder.name:'\uffff','ru'));
   for(const {folder,items} of shelves){if(!items.length)continue;const section=document.createElement('section');section.className='shelf';const dot=folder?`<span class="dot" style="background:${folder.color}"></span>`:'';section.innerHTML=`<h2>${dot}${folder?escapeHtml(folder.name):(currentUser?'Без папки':'Публичные работы:')} <span class="count">· ${items.length}</span></h2>`;const grid=document.createElement('div');grid.className='catalog';items.forEach(p=>grid.appendChild(projectCard(p)));section.appendChild(grid);catalog.appendChild(section);}
 }
+
 function projectCard(p){
   const words=countWords(p.text),chars=countChars(p.text),mins=readMinutes(words),el=document.createElement('article');el.className='project';
   const coverStyle=p.coverImage?`background-image:url('${String(p.coverImage).replace(/'/g,'%27')}')`:`background:${p.coverColor||'var(--beet)'}`;
-  el.innerHTML=`<div class="cover" style="${coverStyle}">${currentUser?'<button class="btn-edit" title="Редактировать проект">✎</button><button class="btn-delete" title="Удалить проект">✕</button>':''}</div><div class="body"><h3>${escapeHtml(p.title)}</h3><div class="meta">${words} слов · ${chars} символов · ~${mins} мин</div>${p.quote?`<p class="quote">${escapeHtml(p.quote)}</p>`:''}<button class="continue">${currentUser?'Продолжить':'Читать'}</button></div>`;
+  // Выводим автора, если он есть
+  const authorHtml = p.author ? `<div class="meta" style="font-weight:bold; margin-bottom:4px; color:var(--fig)">Автор: ${escapeHtml(p.author)}</div>` : '';
+  
+  el.innerHTML=`<div class="cover" style="${coverStyle}">${currentUser?'<button class="btn-edit" title="Редактировать проект">✎</button><button class="btn-delete" title="Удалить проект">✕</button>':''}</div><div class="body">${authorHtml}<h3>${escapeHtml(p.title)}</h3><div class="meta">${words} слов · ${chars} символов · ~${mins} мин</div>${p.quote?`<p class="quote">${escapeHtml(p.quote)}</p>`:''}<button class="continue">${currentUser?'Продолжить':'Читать'}</button></div>`;
   const go=()=>window.location.href=`editor.html?id=${encodeURIComponent(p.id)}`;
   el.querySelector('.cover').addEventListener('click',go);el.querySelector('.body').addEventListener('click',e=>{if(e.target.tagName!=='BUTTON')go();});el.querySelector('.continue').addEventListener('click',e=>{e.stopPropagation();go();});
   if(currentUser){el.querySelector('.btn-edit').onclick=e=>{e.stopPropagation();openEditProjectModal(p);};el.querySelector('.btn-delete').onclick=async e=>{e.stopPropagation();if(confirm(`Удалить проект «${p.title}»?`)){await deleteDoc(projectRef(p.id));projects=projects.filter(x=>x.id!==p.id);renderCatalog();}};}
@@ -270,46 +286,151 @@ function projectCard(p){
 function refreshFolderSelects(){
   const filter = $('#folderFilter');
   const prev = filter.value;
+  const folderOptions = folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join('');
 
-  const folderOptions = folders.map(f =>
-    `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`
-  ).join('');
+  filter.innerHTML = '<option value="all">Все папки</option><option value="none">Без папки</option>' + folderOptions;
+  filter.value = folders.some(f => String(f.id) === prev) || prev === 'all' || prev === 'none' ? prev : 'all';
 
-  // Фильтр каталога
-  filter.innerHTML =
-    '<option value="all">Все папки</option>' +
-    '<option value="none">Без папки</option>' +
-    folderOptions;
-
-  filter.value = folders.some(f => String(f.id) === prev) ||
-    prev === 'all' || prev === 'none' ? prev : 'all';
-
-  // Выбор папки при создании проекта
-  $('#pFolder').innerHTML =
-    '<option value="">Без папки</option>' + folderOptions;
-
-  // Выбор папки при редактировании проекта
-  $('#editFolder').innerHTML =
-    '<option value="">Без папки</option>' + folderOptions;
+  $('#pFolder').innerHTML = '<option value="">Без папки</option>' + folderOptions;
+  $('#editFolder').innerHTML = '<option value="">Без папки</option>' + folderOptions;
 }
 
-function renderFoldersList(){const list=$('#foldersList');if(!folders.length){list.innerHTML='<p class="empty">Папок пока нет.</p>';return;}list.innerHTML=folders.map(f=>`<div class="folder-row"><span class="dot" style="background:${f.color}"></span><div class="info"><span class="name">${escapeHtml(f.name)}</span>${f.desc?`<span class="desc">${escapeHtml(f.desc)}</span>`:''}</div><span class="count">${projects.filter(p=>p.folderId===f.id).length}</span><button class="del" data-id="${escapeHtml(f.id)}">✕</button></div>`).join('');list.querySelectorAll('.del').forEach(b=>b.onclick=async()=>{const id=b.dataset.id;if(!confirm('Удалить папку? Проекты перейдут в «Без папки».'))return;const batch=writeBatch(db);batch.delete(folderRef(id));projects.filter(p=>p.folderId===id).forEach(p=>batch.update(projectRef(p.id),{folderId:null}));await batch.commit();folders=folders.filter(f=>f.id!==id);projects.forEach(p=>{if(p.folderId===id)p.folderId=null;});renderFoldersList();refreshFolderSelects();renderCatalog();});}
-function openFolderView(id){const f=folders.find(x=>x.id===id);if(!f)return;$('#foldersListView').style.display='none';$('#folderContentView').style.display='block';$('#fTitle').textContent=f.name;$('#fDesc').textContent=f.desc||'';const list=$('#fProjectsList'),items=projects.filter(p=>p.folderId===id);list.innerHTML=items.map(p=>`<div class="mini-card" data-id="${escapeHtml(p.id)}"><div class="mini-card-info"><h4>${escapeHtml(p.title)}</h4><div class="meta">${countWords(p.text)} слов · ~${readMinutes(countWords(p.text))} мин</div></div><div class="mini-card-arrow">→</div></div>`).join('');list.querySelectorAll('.mini-card').forEach(c=>c.onclick=()=>location.href=`editor.html?id=${encodeURIComponent(c.dataset.id)}`);}
+function renderFoldersList(){
+  const list=$('#foldersList');
+  if(!folders.length){list.innerHTML='<p class="empty">Папок пока нет.</p>';return;}
+  list.innerHTML=folders.map(f=>`<div class="folder-row"><span class="dot" style="background:${f.color}"></span><div class="info"><span class="name">${escapeHtml(f.name)}</span>${f.desc?`<span class="desc">${escapeHtml(f.desc)}</span>`:''}</div><span class="count">${projects.filter(p=>p.folderId===f.id).length}</span><button class="del" data-id="${escapeHtml(f.id)}">✕</button></div>`).join('');
+  list.querySelectorAll('.del').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.id;if(!confirm('Удалить папку? Проекты перейдут в «Без папки».'))return;
+    const batch=writeBatch(db);
+    batch.delete(folderRef(id));
+    projects.filter(p=>p.folderId===id).forEach(p=>batch.update(projectRef(p.id),{folderId:null}));
+    await batch.commit();
+    folders=folders.filter(f=>f.id!==id);projects.forEach(p=>{if(p.folderId===id)p.folderId=null;});
+    renderFoldersList();refreshFolderSelects();renderCatalog();
+  });
+}
+
+function openFolderView(id){
+  const f=folders.find(x=>x.id===id);if(!f)return;
+  $('#foldersListView').style.display='none';$('#folderContentView').style.display='block';
+  $('#fTitle').textContent=f.name;$('#fDesc').textContent=f.desc||'';
+  const list=$('#fProjectsList'),items=projects.filter(p=>p.folderId===id);
+  list.innerHTML=items.map(p=>`<div class="mini-card" data-id="${escapeHtml(p.id)}"><div class="mini-card-info"><h4>${escapeHtml(p.title)}</h4><div class="meta">${countWords(p.text)} слов · ~${readMinutes(countWords(p.text))} мин</div></div><div class="mini-card-arrow">→</div></div>`).join('');
+  list.querySelectorAll('.mini-card').forEach(c=>c.onclick=()=>location.href=`editor.html?id=${encodeURIComponent(c.dataset.id)}`);
+}
+
 function closeFolderView(){$('#folderContentView').style.display='none';$('#foldersListView').style.display='block';}
-function openEditProjectModal(p){refreshFolderSelects();$('#editId').value=p.id;$('#editTitle').value=p.title;$('#editFolder').value=p.folderId||'';$('#editColor').value=p.coverColor||'#5B2018';$('#editImage').value=p.coverImage||'';$('#editQuote').value=p.quote||'';$('#editPublic').checked=p.isPublic===true;$('#editProjectOverlay').classList.add('open');}
+
+function openEditProjectModal(p){
+  refreshFolderSelects();
+  $('#editId').value=p.id;
+  $('#editTitle').value=p.title;
+  $('#editAuthor').value=p.author||'';
+  $('#editFolder').value=p.folderId||'';
+  $('#editColor').value=p.coverColor||'#5B2018';
+  $('#editImage').value=p.coverImage||'';
+  $('#editQuote').value=p.quote||'';
+  $('#editPublic').checked=p.isPublic===true;
+  $('#editProjectOverlay').classList.add('open');
+}
 
 /* ---------- формы и события ---------- */
-$('#search').addEventListener('input',renderCatalog);$('#folderFilter').addEventListener('change',renderCatalog);$('#sortSelect').addEventListener('change',renderCatalog);
-$('#btnNewProject').onclick=()=>{refreshFolderSelects();$('#projectOverlay').classList.add('open');};$('#cancelProject').onclick=()=>$('#projectOverlay').classList.remove('open');
-$('#projectForm').addEventListener('submit',async e=>{e.preventDefault();if(!currentUser)return;const title=$('#pTitle').value.trim(),text=$('#pText').value.trim();if(!title)return;const id=crypto.randomUUID();const p={id,ownerId:currentUser.uid,title,folderId:$('#pFolder').value||null,coverColor:$('#pColor').value,coverImage:$('#pImage').value.trim()||null,text,quote:$('#pQuote').value.trim()||(text?text.slice(0,80)+(text.length>80?'…':''):''),isPublic:false,updatedAt:new Date().toISOString()};projects.push(p);await setDoc(projectRef(id),p);e.target.reset();$('#pColor').value='#5B2018';$('#projectOverlay').classList.remove('open');renderCatalog();});
-$('#btnFolders').onclick=()=>{closeFolderView();renderFoldersList();$('#foldersOverlay').classList.add('open');};$('#closeFolders').onclick=()=>$('#foldersOverlay').classList.remove('open');$('#btnBackToFolders').onclick=closeFolderView;
-$('#addFolder').onclick=async()=>{if(!currentUser)return;const name=$('#newFolderName').value.trim();if(!name)return;const id=crypto.randomUUID(),f={id,ownerId:currentUser.uid,name,desc:$('#newFolderDesc').value.trim(),color:$('#newFolderColor').value};folders.push(f);await setDoc(folderRef(id),f);$('#newFolderName').value='';$('#newFolderDesc').value='';renderFoldersList();refreshFolderSelects();renderCatalog();};
-$('#cancelEditProject').onclick=()=>$('#editProjectOverlay').classList.remove('open');$('#editProjectForm').addEventListener('submit',async e=>{e.preventDefault();const p=projects.find(x=>x.id===$('#editId').value);if(!p||!currentUser)return;Object.assign(p,{title:$('#editTitle').value.trim(),folderId:$('#editFolder').value||null,coverColor:$('#editColor').value,coverImage:$('#editImage').value.trim()||null,quote:$('#editQuote').value.trim(),isPublic:$('#editPublic').checked,updatedAt:new Date().toISOString()});await setDoc(projectRef(p.id),p);$('#editProjectOverlay').classList.remove('open');renderCatalog();});
+$('#search').addEventListener('input',renderCatalog);
+$('#folderFilter').addEventListener('change',renderCatalog);
+$('#sortSelect').addEventListener('change',renderCatalog);
+
+$('#btnNewProject').onclick=()=>{refreshFolderSelects();$('#projectOverlay').classList.add('open');};
+$('#cancelProject').onclick=()=>$('#projectOverlay').classList.remove('open');
+
+$('#projectForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!currentUser)return;
+  const title=$('#pTitle').value.trim(), text=$('#pText').value.trim(), author=$('#pAuthor').value.trim();
+  if(!title)return;
+  const id=crypto.randomUUID();
+  const p={
+    id, ownerId:currentUser.uid, title, author,
+    folderId:$('#pFolder').value||null,
+    coverColor:$('#pColor').value,
+    coverImage:$('#pImage').value.trim()||null,
+    text, quote:$('#pQuote').value.trim()||(text?text.slice(0,80)+(text.length>80?'…':''):''),
+    isPublic:false,
+    updatedAt:new Date().toISOString()
+  };
+  projects.push(p);
+  await setDoc(projectRef(id),p);
+  e.target.reset();
+  $('#pColor').value='#5B2018';
+  $('#projectOverlay').classList.remove('open');
+  renderCatalog();
+});
+
+$('#btnFolders').onclick=()=>{closeFolderView();renderFoldersList();$('#foldersOverlay').classList.add('open');};
+$('#closeFolders').onclick=()=>$('#foldersOverlay').classList.remove('open');
+$('#btnBackToFolders').onclick=closeFolderView;
+
+$('#addFolder').onclick=async()=>{
+  if(!currentUser)return;
+  const name=$('#newFolderName').value.trim();
+  if(!name)return;
+  const id=crypto.randomUUID(),f={id,ownerId:currentUser.uid,name,desc:$('#newFolderDesc').value.trim(),color:$('#newFolderColor').value};
+  folders.push(f);await setDoc(folderRef(id),f);
+  $('#newFolderName').value='';$('#newFolderDesc').value='';
+  renderFoldersList();refreshFolderSelects();renderCatalog();
+};
+
+$('#cancelEditProject').onclick=()=>$('#editProjectOverlay').classList.remove('open');
+
+$('#editProjectForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const p=projects.find(x=>x.id===$('#editId').value);
+  if(!p||!currentUser)return;
+  Object.assign(p,{
+    title:$('#editTitle').value.trim(),
+    author:$('#editAuthor').value.trim(),
+    folderId:$('#editFolder').value||null,
+    coverColor:$('#editColor').value,
+    coverImage:$('#editImage').value.trim()||null,
+    quote:$('#editQuote').value.trim(),
+    isPublic:$('#editPublic').checked,
+    updatedAt:new Date().toISOString()
+  });
+  await setDoc(projectRef(p.id),p);
+  $('#editProjectOverlay').classList.remove('open');
+  renderCatalog();
+});
+
 document.querySelectorAll('.overlay').forEach(o=>o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('open');}));
+
 $('#btnAuth').onclick=async()=>{if(currentUser){if(confirm('Выйти из аккаунта?'))await signOut(auth);}else{$('#authOverlay').classList.add('open');}};
-$('#authCancel').onclick=()=>$('#authOverlay').classList.remove('open');$('#authToggle').onclick=()=>{authMode=authMode==='login'?'register':'login';$('#authHeading').textContent=authMode==='login'?'Вход в библиотеку':'Создание аккаунта';$('#authSubmit').textContent=authMode==='login'?'Войти':'Зарегистрироваться';$('#authToggle').textContent=authMode==='login'?'Создать аккаунт':'У меня уже есть аккаунт';$('#authPassword').autocomplete=authMode==='login'?'current-password':'new-password';$('#authError').textContent='';};
-$('#authForm').addEventListener('submit',async e=>{e.preventDefault();$('#authError').textContent='';try{const email=$('#authEmail').value.trim(),password=$('#authPassword').value;if(authMode==='login')await signInWithEmailAndPassword(auth,email,password);else await createUserWithEmailAndPassword(auth,email,password);$('#authOverlay').classList.remove('open');}catch(err){$('#authError').textContent=err.code==='auth/invalid-credential'?'Неверный email или пароль.':err.message;}});
-onAuthStateChanged(auth,async user=>{currentUser=user;readerMode=!user;applyRoleUI();try{if(user)await migrateLegacyData(user);}catch(err){console.error('Не удалось перенести старые данные',err);alert('Не удалось перенести старые данные из этого браузера. Проверьте подключение и повторите вход.');}await refreshData();});
+$('#authCancel').onclick=()=>$('#authOverlay').classList.remove('open');
+
+$('#authToggle').onclick=()=>{
+  authMode=authMode==='login'?'register':'login';
+  $('#authHeading').textContent=authMode==='login'?'Вход в библиотеку':'Создание аккаунта';
+  $('#authSubmit').textContent=authMode==='login'?'Войти':'Зарегистрироваться';
+  $('#authToggle').textContent=authMode==='login'?'Создать аккаунт':'У меня уже есть аккаунт';
+  $('#authPassword').autocomplete=authMode==='login'?'current-password':'new-password';
+  $('#authError').textContent='';
+};
+
+$('#authForm').addEventListener('submit',async e=>{
+  e.preventDefault();$('#authError').textContent='';
+  try{
+    const email=$('#authEmail').value.trim(),password=$('#authPassword').value;
+    if(authMode==='login')await signInWithEmailAndPassword(auth,email,password);
+    else await createUserWithEmailAndPassword(auth,email,password);
+    $('#authOverlay').classList.remove('open');
+  }catch(err){
+    $('#authError').textContent=err.code==='auth/invalid-credential'?'Неверный email или пароль.':err.message;
+  }
+});
+
+onAuthStateChanged(auth,async user=>{
+  currentUser=user;readerMode=!user;applyRoleUI();
+  try{if(user)await migrateLegacyData(user);}catch(err){console.error('Не удалось перенести старые данные',err);alert('Не удалось перенести старые данные из этого браузера. Проверьте подключение и повторите вход.');}
+  await refreshData();
+});
 </script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.error));}</script>
 </body>
