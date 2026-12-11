@@ -1,0 +1,6 @@
+# Настройки для Netlify
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Это говорит браузеру ВСЕГДА проверять актуальность файлов на сервере
+    Cache-Control = "no-cache, no-store, must-revalidate"
